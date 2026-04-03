@@ -98,26 +98,86 @@ fn flatShading(fragWorldPos: vec3<f32>) -> vec3<f32> {
 // Called ONCE PER VERTEX in vs_main, not per fragment.
 
 fn gouraudLighting(N: vec3<f32>, vertWorldPos: vec3<f32>) -> vec3<f32> {
-  // TODO: implement Gouraud lighting.
-  // Placeholder — shows magenta so it is not finished
-  return vec3<f32>(1.0, 0.0, 1.0);
+  //function is called with the passed vertex normal
+
+  // ── Standard lighting terms
+  let L = normalize(u.lightPos - vertWorldPos);  // direction TO the light
+  let V = normalize(u.camPos   - vertWorldPos);  // direction TO the camera
+
+  // Ambient: constant low-level light so dark side isn't pure black
+  let ambientC = u.ambient * u.lightColor;
+
+  // Diffuse: Lambertian — cos(angle between N and L), clamped to [0,1]
+  let NdotL    = max(dot(N, L), 0.0);
+  let diffuseC = u.diffuse * NdotL * u.lightColor;
+
+  // Specular: Phong reflection — angle between reflected light and view direction
+  var specularC = vec3<f32>(0.0);
+  if NdotL > 0.0 {
+    let R = reflect(-L, N);                              // perfect mirror direction
+    let RdotV = max(dot(R, V), 0.0);
+    specularC = u.specular * pow(RdotV, u.shininess) * u.lightColor;
+  }
+
+  return (ambientC + diffuseC + specularC) * u.objectColor;
 }
 
 
-// ── TODO 2 of 3: Phong shading 
+// Phong shading 
 // Called ONCE PER FRAGMENT in fs_main.
 fn phongLighting(N: vec3<f32>, fragWorldPos: vec3<f32>) -> vec3<f32> {
-  // TODO: implement Phong per-fragment lighting.
-  // Placeholder — shows cyan so it is not finished
-  return vec3<f32>(0.0, 1.0, 1.0);
+  // N is the interpolated normal
+
+  // Compute L and V from fragWorldPos
+  let L = normalize(u.lightPos - fragWorldPos);  // direction TO the light
+  let V = normalize(u.camPos   - fragWorldPos); 
+
+  // Ambient
+  let ambientC = u.ambient * u.lightColor;
+
+  // Diffuse
+  let NdotL    = max(dot(N, L), 0.0);
+  let diffuseC = u.diffuse * NdotL * u.lightColor;
+
+  // Specular Phong reflection
+  var specularC = vec3<f32>(0.0);
+  if NdotL > 0.0 {
+    let R = reflect(-L, N); // perfect mirror direction
+    let RdotV = max(dot(R, V), 0.0);
+    specularC = u.specular * pow(RdotV, u.shininess) * u.lightColor;
+  }
+
+  return (ambientC + diffuseC + specularC) * u.objectColor;
 }
 
-// ── TODO 3 of 3: Blinn-Phong shading 
+// Blinn-Phong shading 
 // Called ONCE PER FRAGMENT in fs_main.
 fn blinnPhongLighting(N: vec3<f32>, fragWorldPos: vec3<f32>) -> vec3<f32> {
-  // TODO: implement Blinn-Phong per-fragment lighting.
-  // Placeholder — shows yellow so it is not finished
-  return vec3<f32>(1.0, 1.0, 0.0);
+ //Compute the half-vector: H = normalize(L + V) — the bisector between light and view directions.
+//Specular: pow(max(dot(N, H), 0), shininess) — replace reflect() with dot(N, H).
+//Return (ambientC + diffuseC + specularC) * u.objectColor.
+  // N is the interpolated normal
+
+  // Compute L and V from fragWorldPos
+  let L = normalize(u.lightPos - fragWorldPos);  // direction TO the light
+  let V = normalize(u.camPos   - fragWorldPos); 
+
+  // Ambient
+  let ambientC = u.ambient * u.lightColor;
+
+  // Diffuse
+  let NdotL    = max(dot(N, L), 0.0);
+  let diffuseC = u.diffuse * NdotL * u.lightColor;
+
+  // Specular Phong reflection
+  var specularC = vec3<f32>(0.0);
+  if NdotL > 0.0 {
+    let H = normalize(L + V); //the bisector between light and view directions.
+    let NdotH = max(dot(N, H), 0.0);
+    specularC = u.specular * pow(NdotH, u.shininess) * u.lightColor;
+  }
+
+  return (ambientC + diffuseC + specularC) * u.objectColor;
 }
 
 // ── Vertex shader
@@ -134,7 +194,6 @@ fn vs_main(input: VSIn) -> VSOut {
   out.worldNormal = normalize(worldNormal4.xyz);
   out.uv          = input.uv;
 
-  // TODO (Gouraud): call gouraudLighting() here and store the result.
   // When model_id == 1u, compute lighting per vertex so the fragment shader can just read out.gouraudColor directly without any extra work.
   if u.model_id == 1u {
     out.gouraudColor = gouraudLighting(out.worldNormal, out.worldPos);
@@ -155,19 +214,19 @@ fn fs_main(input: VSOut) -> @location(0) vec4<f32> {
 
   switch u.model_id {
     case 0u: {
-      // Flat — already done, use as reference
+      // Flat 
       color = flatShading(input.worldPos);
     }
     case 1u: {
-      // Gouraud — colour was computed per-vertex and interpolated by GPU
+      // Gouraud 
       color = input.gouraudColor;
     }
     case 2u: {
-      // Phong — implement phongLighting() above
+      // Phong 
       color = phongLighting(N, input.worldPos);
     }
     default: {
-      // Blinn-Phong — implement blinnPhongLighting() above
+      // Blinn-Phong
       color = blinnPhongLighting(N, input.worldPos);
     }
   }
