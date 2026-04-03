@@ -50,7 +50,11 @@ function slider(id: string, label: string, min: number, max: number, step: numbe
 
 // initGUI — build the overlay and wire up all events
 // onShapeChange is called with the new shape whenever the user switches
-export function initGUI(onShapeChange: (shape: "cube" | "sphere") => void) {
+// onFileUpload is called with the parsed OBJ file contents as a string
+export function initGUI(
+  onShapeChange: (shape: "cube" | "sphere") => void,
+  onFileUpload: (objText: string) => void
+) {
   const overlay = document.createElement("div");
   overlay.id = "gui";
   overlay.innerHTML = `
@@ -73,8 +77,9 @@ export function initGUI(onShapeChange: (shape: "cube" | "sphere") => void) {
     <div class="model-btns">
       <button class="shape-btn active" data-shape="cube">Cube</button>
       <button class="shape-btn" data-shape="sphere">Sphere</button>
-      <label for="new_obj_input" class="gui-label">Or upload your own model: </label>
-      <input type="file" id="new_obj_input" accept=".obj">
+      <label for="new-obj-input" class="gui-label">Or upload your own model: </label>
+      <input type="file" id="new-obj-input" accept=".obj">
+      <button id="upload-obj">Upload</button>
     </div>
   </div>
 
@@ -128,13 +133,24 @@ export function initGUI(onShapeChange: (shape: "cube" | "sphere") => void) {
       const shape = btn.dataset.shape as "cube" | "sphere";
       document.querySelectorAll(".shape-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      document.getElementById("shape-desc")!.textContent =
-        shape === "sphere"
-          ? "Implement generateSphere() in main.ts to see the sphere."
-          : "Cube is provided as a reference.";
       onShapeChange(shape);
     });
   });
+
+  //File input
+  (document.getElementById("new-obj-input") as HTMLInputElement)
+    .addEventListener("change", e => {
+      const files = (e.target as HTMLInputElement).files;
+      if (files && files.length > 0) {
+        const file = files[0];
+        const reader = new FileReader();
+        reader.onload = (event) => {
+          const text = event.target?.result as string;
+          onFileUpload(text);
+        };
+        reader.readAsText(file);
+      }
+    });
 
   // Sliders
   (["ambient", "diffuse", "specular", "shininess", "lightX", "lightY", "lightZ"] as const).forEach(id => {

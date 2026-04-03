@@ -5,8 +5,10 @@ import shaderCode from "./shader.wgsl?raw";
 import { Camera } from "./camera";
 import { mat4 } from "./math";
 import type { Vec3 } from "./math";
+import type { Vec2 } from "./math";
 import { gui, hexToRgb, initGUI, updateLightDisplay } from "./gui";
-
+import type { ObjData } from "./object";
+import { parseObjFile } from "./object";
 
 //WebGPU init
 if (!navigator.gpu) throw new Error("WebGPU not supported");
@@ -46,9 +48,15 @@ window.addEventListener("resize", resize);
 // ── Cube geometry ───────────────────────────────────────────────
 // Each face is 2 triangles
 // Normals are constant per face so flat and smooth shading look identical on a cube.
+ /** 
+function generateCube(): ObjData {
+  const vertices: Vec3[] = [];
+  const uvs: Vec2[] = [];
+  const normals: Vec3[] = [[ 0,  0,  1], [ 0,  0, -1], 
+  [-1,  0,  0], [ 1,  0,  0], [ 0,  1,  0], [ 0, -1,  0],];
+  const faces: Face[] = [];
 
-function generateCube(): Float32Array {
-  const faces: Array<{ n: Vec3; verts: number[][] }> = [
+  //const faces: Array<{ n: Vec3; verts: number[][] }> = [
     { n: [ 0,  0,  1], verts: [[-1,-1, 1,0,1],[1,-1, 1,1,1],[1, 1, 1,1,0],[-1,-1, 1,0,1],[1, 1, 1,1,0],[-1, 1, 1,0,0]] },
     { n: [ 0,  0, -1], verts: [[ 1,-1,-1,0,1],[-1,-1,-1,1,1],[-1, 1,-1,1,0],[1,-1,-1,0,1],[-1, 1,-1,1,0],[1, 1,-1,0,0]] },
     { n: [-1,  0,  0], verts: [[-1,-1,-1,0,1],[-1,-1, 1,1,1],[-1, 1, 1,1,0],[-1,-1,-1,0,1],[-1, 1, 1,1,0],[-1, 1,-1,0,0]] },
@@ -65,22 +73,23 @@ function generateCube(): Float32Array {
       data.push(v[3], v[4]);// uv
     }
   }
-  return new Float32Array(data);
+  return {vertices, uvs, normals, faces};
 }
 
 function generateSphere(stacks: number, slices: number): Float32Array {
   // TODO: implement UV sphere generation.
-  const faces: Array<{ n: Vec3; verts: number[][] }> = {};
+  let vertices: number[][];
+  //let faces: Array<{ n: Vec3; verts: number[][] }> = {};
   const data: number[] = [];
   for (let i = 0; i < 10; i++){
-    for (let i = 0; i < 10; i++){
+    for (let j = 0; j < 10; j++){
       let phi   = Math.PI  * i / stacks;   // latitude:  0 (top) → PI (bottom)
       let theta = 2*Math.PI * j / slices ;    // longitude: 0 → 2PI around Y axis
 
       let x = Math.sin(phi) * Math.cos(theta);
       let y = Math.cos(phi);                 // Y is up
       let z = Math.sin(phi) * Math.sin(theta);
-      faces.push()
+      vertices.push()
     }
   }
 
@@ -94,23 +103,44 @@ function generateSphere(stacks: number, slices: number): Float32Array {
   return new Float32Array(data);
   //console.warn("generateSphere() not implemented yet — returning placeholder");
 }
+**/
 
+import cubeObjText from "./assets/cube.obj?raw";
+const cube_obj = parseObjFile(cubeObjText);
+import sphereObjText from "./assets/sphere.obj?raw";
+const sphere_obj = parseObjFile(sphereObjText);
 
-// Geometry buffers — rebuilt when the user switches shape
-//CAMBIAR probablemente va a tener algun vector con los objetos imoortados
-let activeShape: "cube" | "sphere" = "cube";
+let activeShape: ObjData = cube_obj;
 
-function buildVertexBuffer(shape: "cube" | "sphere"): { buf: GPUBuffer; count: number } {
-  const data = shape === "cube" ? generateCube() : generateSphere(64, 64);
+function buildVertexBuffer(shape: ObjData): { buf: GPUBuffer; count: number } {
+  // Build interleaved vertex data from parsed OBJ geometry
+  // Layout: position (3), normal (3), uv (2) => 8 floats per vertex
+  const data: number[] = [];
+
+  for (const face of shape.faces) {
+    for (const fv of face.vertices) {
+      const pos = shape.vertices[fv.vertexIndex];
+      const norm = shape.normals[fv.normalIndex];
+      const uv = shape.uvs[fv.uvIndex];
+      data.push(pos[0], pos[1], pos[2]);
+      data.push(norm[0], norm[1], norm[2]);
+      data.push(uv[0], uv[1]);
+    }
+  }
+
+  const vertexData = new Float32Array(data);
   const buf = device.createBuffer({
-    size: data.byteLength,
+    size: vertexData.byteLength,
     usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
   });
-  device.queue.writeBuffer(buf, 0, data);
-  return { buf, count: data.length / 8 };
+  device.queue.writeBuffer(buf, 0, vertexData);
+ 
+  console.log(vertexData);
+
+  return { buf, count: vertexData.length / 8 };
 }
 
-let { buf: vertexBuffer, count: vertexCount } = buildVertexBuffer("cube");
+let { buf: vertexBuffer, count: vertexCount } = buildVertexBuffer(activeShape);
 
 
 // Uniform buffer  structure
@@ -171,11 +201,20 @@ const bindGroup = device.createBindGroup({
 
 
 // GUI
-initGUI(shape => {
-  activeShape = shape;
-  vertexBuffer.destroy();
-  ({ buf: vertexBuffer, count: vertexCount } = buildVertexBuffer(shape));
-});
+initGUI(
+  shape => {
+    activeShape = shape === "cube" ? cube_obj : sphere_obj;
+    vertexBuffer.destroy();
+    ({ buf: vertexBuffer, count: vertexCount } = buildVertexBuffer(activeShape));
+  },
+  objText => {
+    // Parse uploaded OBJ file
+    const uploadedObj = parseObjFile(objText);
+    activeShape = uploadedObj;
+    vertexBuffer.destroy();
+    ({ buf: vertexBuffer, count: vertexCount } = buildVertexBuffer(uploadedObj));
+  } 
+);
 
 // Camera
 const camera = new Camera();

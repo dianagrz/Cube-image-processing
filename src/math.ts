@@ -1,5 +1,6 @@
 export type Vec3 = [number, number, number];
 export type Mat4 = Float32Array; // column-major
+export type Vec2 = [number, number];
 
 export const vec3 = {
   add(a: Vec3, b: Vec3): Vec3 {

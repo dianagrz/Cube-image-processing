@@ -1,5 +1,6 @@
-import { Vec2 } from "./math/Vec2";
-import { Vec3 } from "./math/Vec3";
+import type { Vec2 } from "./math";
+import type { Vec3 } from "./math";
+import { vec3 } from "./math";
 
 export type FaceVertex = {
   vertexIndex: number;
@@ -18,6 +19,20 @@ export type ObjData = {
   faces: Face[];
 };
 
+function triangulate(face: FaceVertex[]): FaceVertex[][] {
+  const triangles: FaceVertex[][] = [];
+
+  for (let i = 1; i < face.length - 1; i++) {
+    triangles.push([
+      face[0],
+      face[i],
+      face[i + 1],
+    ]);
+  }
+
+  return triangles;
+}
+
 export function parseObjFile(objFileContents: string): ObjData {
   const vertices: Vec3[] = [];
   const uvs: Vec2[] = [];
@@ -29,24 +44,33 @@ export function parseObjFile(objFileContents: string): ObjData {
     const t = line.trim().split(/\s+/);
     if (t[0] === "v") {
       vertices.push(
-        new Vec3(parseFloat(t[1]), parseFloat(t[2]), parseFloat(t[3]))
+        [parseFloat(t[1]), parseFloat(t[2]), parseFloat(t[3])] as Vec3
       );
     } else if (t[0] === "vt") {
-      uvs.push(new Vec2(parseFloat(t[1]), parseFloat(t[2])));
+      uvs.push([parseFloat(t[1]), parseFloat(t[2])] as Vec2);
     } else if (t[0] === "vn") {
       normals.push(
-        new Vec3(parseFloat(t[1]), parseFloat(t[2]), parseFloat(t[3]))
+        [parseFloat(t[1]), parseFloat(t[2]), parseFloat(t[3])] as Vec3
       );
     } else if (t[0] === "f") {
       const face: FaceVertex[] = [];
       for (let i = 1; i < t.length; i++) {
         const v = t[i].split("/");
         const vertexIndex = parseInt(v[0]) - 1;
-        const uvIndex = parseInt(v[1]) - 1;
-        const normalIndex = parseInt(v[2]) - 1;
+        const uvIndex = v[1] ? parseInt(v[1]) - 1 : -1;
+        const normalIndex = v[2] ? parseInt(v[2]) - 1 : -1;
         face.push({ vertexIndex, uvIndex, normalIndex });
       }
       faces.push({ vertices: face });
+    }
+  }
+
+  const triangles: Face[] = [];
+
+  for (const f of faces) {
+    const tris = triangulate(f.vertices);
+    for (const t of tris) {
+      triangles.push({ vertices: t });
     }
   }
 
