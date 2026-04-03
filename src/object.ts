@@ -15,6 +15,7 @@ export type Face = {
 export type ObjData = {
   vertices: Vec3[];
   uvs: Vec2[];
+  face_normals: Vec3[];
   normals: Vec3[];
   faces: Face[];
 };
@@ -36,7 +37,7 @@ function triangulate(face: FaceVertex[]): FaceVertex[][] {
 export function parseObjFile(objFileContents: string): ObjData {
   const vertices: Vec3[] = [];
   const uvs: Vec2[] = [];
-  const normals: Vec3[] = [];
+  const face_normals: Vec3[] = [];
   const faces: Face[] = [];
 
   const lines = objFileContents.split("\n");
@@ -49,9 +50,11 @@ export function parseObjFile(objFileContents: string): ObjData {
     } else if (t[0] === "vt") {
       uvs.push([parseFloat(t[1]), parseFloat(t[2])] as Vec2);
     } else if (t[0] === "vn") {
+      /*
       normals.push(
         [parseFloat(t[1]), parseFloat(t[2]), parseFloat(t[3])] as Vec3
       );
+      */
     } else if (t[0] === "f") {
       const face: FaceVertex[] = [];
       for (let i = 1; i < t.length; i++) {
@@ -66,13 +69,30 @@ export function parseObjFile(objFileContents: string): ObjData {
   }
 
   const triangles: Face[] = [];
-
+  const normals = Array(vertices.length).fill([0, 0, 0] as Vec3);
   for (const f of faces) {
     const tris = triangulate(f.vertices);
     for (const t of tris) {
       triangles.push({ vertices: t });
+      const v1 = t[0].vertexIndex;
+      const v2 = t[1].vertexIndex;
+      const v3 = t[2].vertexIndex;
+      //calculate face normals
+      const fn = vec3.normalize(vec3.cross(
+        vec3.sub(vertices[v2], vertices[v1]),
+        vec3.sub(vertices[v3], vertices[v1])
+      ));
+      //add face normals to each vertex normal
+      face_normals.push(fn);
+      vec3.add(normals[v1], fn);
+      vec3.add(normals[v2], fn);
+      vec3.add(normals[v3], fn);
+    }
+    //normalize vertex normals to get average
+    for (const v of normals){
+      vec3.normalize(v);
     }
   }
 
-  return { vertices, uvs, normals, faces };
+  return { vertices, uvs, face_normals, normals, faces };
 }
