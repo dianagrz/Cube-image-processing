@@ -69,7 +69,7 @@ export function parseObjFile(objFileContents: string): ObjData {
   }
 
   const triangles: Face[] = [];
-  const normals = Array(vertices.length).fill([0, 0, 0] as Vec3);
+  const normals: Vec3[] = Array(vertices.length).fill([0, 0, 0] as Vec3);
   for (const f of faces) {
     const tris = triangulate(f.vertices);
     for (const t of tris) {
@@ -84,14 +84,14 @@ export function parseObjFile(objFileContents: string): ObjData {
       ));
       //add face normals to each vertex normal
       face_normals.push(fn);
-      vec3.add(normals[v1], fn);
-      vec3.add(normals[v2], fn);
-      vec3.add(normals[v3], fn);
+      normals[v1] = vec3.add(normals[v1], fn);
+      normals[v2] = vec3.add(normals[v2], fn);
+      normals[v3] = vec3.add(normals[v3], fn);
     }
-    //normalize vertex normals to get average
-    for (const v of normals){
-      vec3.normalize(v);
-    }
+  }
+  //normalize vertex normals to get average
+  for (let i = 0; i < normals.length; i++) {
+    normals[i] = vec3.normalize(normals[i]);
   }
 
   return { vertices, uvs, face_normals, normals, faces };

@@ -24,9 +24,10 @@ export function hexToRgb(hex: string): [number, number, number] {
 // Model metadata
 const MODEL_DESCS: Record<number, string> = {
   0: "Flat: face normal derived from dpdx/dpdy — one colour per triangle, hard faceted edges.",
-  1: "Gouraud: lighting computed per vertex in vs_main, interpolated across the face. Implement gouraudLighting() in shader.wgsl.",
-  2: "Phong: smooth normals interpolated per pixel, full lighting in fs_main. Implement phongLighting() in shader.wgsl.",
-  3: "Blinn-Phong: like Phong but uses half-vector H=normalize(L+V) for specular. Implement blinnPhongLighting() in shader.wgsl.",
+  1: "Gouraud: lighting computed per vertex in vs_main, interpolated across the face.",
+  2: "Phong: smooth normals interpolated per pixel, full lighting in fs_main.",
+  3: "Blinn-Phong: like Phong but uses half-vector H=normalize(L+V) for specular.",
+  4: "Normal Buffer: rgb represent xyz of a normal vector"
 };
 
 // Update the auto-rotating light display
@@ -68,6 +69,8 @@ export function initGUI(
       <button class="model-btn" data-id="1">Gouraud</button>
       <button class="model-btn" data-id="2">Phong</button>
       <button class="model-btn" data-id="3">Blinn-Phong</button>
+      <button class="model-btn" data-id="4">Normals</button>
+
     </div>
     <div class="model-desc" id="model-desc"></div>
   </div>
@@ -79,7 +82,6 @@ export function initGUI(
       <button class="shape-btn" data-shape="sphere">Sphere</button>
       <label for="new-obj-input" class="gui-label">Or upload your own model: </label>
       <input type="file" id="new-obj-input" accept=".obj">
-      <button id="upload-obj">Upload</button>
     </div>
   </div>
 

@@ -39,72 +39,6 @@ function resize() {
 resize();
 window.addEventListener("resize", resize);
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Vertex format: [x, y, z,  nx, ny, nz,  u, v]
-//                 position    normal       uv
-// stride = 8 floats = 32 bytes
-// ─────────────────────────────────────────────────────────────────────────────
-
-// ── Cube geometry ───────────────────────────────────────────────
-// Each face is 2 triangles
-// Normals are constant per face so flat and smooth shading look identical on a cube.
- /** 
-function generateCube(): ObjData {
-  const vertices: Vec3[] = [];
-  const uvs: Vec2[] = [];
-  const normals: Vec3[] = [[ 0,  0,  1], [ 0,  0, -1], 
-  [-1,  0,  0], [ 1,  0,  0], [ 0,  1,  0], [ 0, -1,  0],];
-  const faces: Face[] = [];
-
-  //const faces: Array<{ n: Vec3; verts: number[][] }> = [
-    { n: [ 0,  0,  1], verts: [[-1,-1, 1,0,1],[1,-1, 1,1,1],[1, 1, 1,1,0],[-1,-1, 1,0,1],[1, 1, 1,1,0],[-1, 1, 1,0,0]] },
-    { n: [ 0,  0, -1], verts: [[ 1,-1,-1,0,1],[-1,-1,-1,1,1],[-1, 1,-1,1,0],[1,-1,-1,0,1],[-1, 1,-1,1,0],[1, 1,-1,0,0]] },
-    { n: [-1,  0,  0], verts: [[-1,-1,-1,0,1],[-1,-1, 1,1,1],[-1, 1, 1,1,0],[-1,-1,-1,0,1],[-1, 1, 1,1,0],[-1, 1,-1,0,0]] },
-    { n: [ 1,  0,  0], verts: [[ 1,-1, 1,0,1],[ 1,-1,-1,1,1],[ 1, 1,-1,1,0],[1,-1, 1,0,1],[1, 1,-1,1,0],[1, 1, 1,0,0]] },
-    { n: [ 0,  1,  0], verts: [[-1, 1, 1,0,1],[ 1, 1, 1,1,1],[ 1, 1,-1,1,0],[-1, 1, 1,0,1],[1, 1,-1,1,0],[-1, 1,-1,0,0]] },
-    { n: [ 0, -1,  0], verts: [[-1,-1,-1,0,1],[ 1,-1,-1,1,1],[ 1,-1, 1,1,0],[-1,-1,-1,0,1],[1,-1, 1,1,0],[-1,-1, 1,0,0]] },
-  ];
-
-  const data: number[] = [];
-  for (const face of faces) {
-    for (const v of face.verts) {
-      data.push(v[0], v[1], v[2]);// position
-      data.push(...face.n); // normal (same for all verts on a face)
-      data.push(v[3], v[4]);// uv
-    }
-  }
-  return {vertices, uvs, normals, faces};
-}
-
-function generateSphere(stacks: number, slices: number): Float32Array {
-  // TODO: implement UV sphere generation.
-  let vertices: number[][];
-  //let faces: Array<{ n: Vec3; verts: number[][] }> = {};
-  const data: number[] = [];
-  for (let i = 0; i < 10; i++){
-    for (let j = 0; j < 10; j++){
-      let phi   = Math.PI  * i / stacks;   // latitude:  0 (top) → PI (bottom)
-      let theta = 2*Math.PI * j / slices ;    // longitude: 0 → 2PI around Y axis
-
-      let x = Math.sin(phi) * Math.cos(theta);
-      let y = Math.cos(phi);                 // Y is up
-      let z = Math.sin(phi) * Math.sin(theta);
-      vertices.push()
-    }
-  }
-
-  for (const face of faces) {
-    for (const v of face.verts) {
-      data.push(v[0], v[1], v[2]);// position
-      data.push(...face.n); // normal (same for all verts on a face)
-      data.push(v[3], v[4]);// uv
-    }
-  }
-  return new Float32Array(data);
-  //console.warn("generateSphere() not implemented yet — returning placeholder");
-}
-**/
-
 import cubeObjText from "./assets/cube.obj?raw";
 const cube_obj = parseObjFile(cubeObjText);
 import sphereObjText from "./assets/sphere.obj?raw";
@@ -120,8 +54,8 @@ function buildVertexBuffer(shape: ObjData): { buf: GPUBuffer; count: number } {
   for (const face of shape.faces) {
     for (const fv of face.vertices) {
       const pos = shape.vertices[fv.vertexIndex];
-      const norm = shape.normals[fv.normalIndex];
-      const uv = shape.uvs[fv.uvIndex];
+      const norm = shape.normals[fv.vertexIndex];  // always use computed vertex normals
+      const uv = fv.uvIndex >= 0 ? shape.uvs[fv.uvIndex] : [0, 0] as Vec2;
       data.push(pos[0], pos[1], pos[2]);
       data.push(norm[0], norm[1], norm[2]);
       data.push(uv[0], uv[1]);

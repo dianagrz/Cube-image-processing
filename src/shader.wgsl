@@ -58,6 +58,10 @@ struct VSOut {
   @location(3) gouraudColor  : vec3<f32>,
 };
 
+struct FSOut {
+  @location(0) color : vec4<f32>,
+  @location(1) normalColor : vec3<f32>,
+};
 
 //Flat shading
 // Flat shading uses ONE normal per triangle face instead of per-vertex normals.
@@ -94,7 +98,7 @@ fn flatShading(fragWorldPos: vec3<f32>) -> vec3<f32> {
   return (ambientC + diffuseC + specularC) * u.objectColor;
 }
 
-// ── TODO 1 of 3: Gouraud shading
+// Gouraud shading
 // Called ONCE PER VERTEX in vs_main, not per fragment.
 
 fn gouraudLighting(N: vec3<f32>, vertWorldPos: vec3<f32>) -> vec3<f32> {
@@ -180,6 +184,11 @@ fn blinnPhongLighting(N: vec3<f32>, fragWorldPos: vec3<f32>) -> vec3<f32> {
   return (ambientC + diffuseC + specularC) * u.objectColor;
 }
 
+fn normalColors(N: vec3<f32>) -> vec3<f32> {
+  // Normals are in [-1,1] and textures in [0,1]
+  return N * 0.5 + 0.5;
+}
+
 // ── Vertex shader
 // Transforms geometry to clip space and prepares interpolated data for the fragment shader.
 @vertex
@@ -208,28 +217,32 @@ fn vs_main(input: VSIn) -> VSOut {
 // Dispatches to the correct lighting function based on model_id
 // Do NOT need to modify the switch
 @fragment
-fn fs_main(input: VSOut) -> @location(0) vec4<f32> {
-  var color: vec3<f32>;
+fn fs_main(input: VSOut) -> FSOut {
+  var out: FSOut;
   let N = normalize(input.worldNormal);  // smooth interpolated normal
+
+  out.normalColor = normalColors(N);
 
   switch u.model_id {
     case 0u: {
       // Flat 
-      color = flatShading(input.worldPos);
+      out.color = vec4<f32>(flatShading(input.worldPos), 1.0);
     }
     case 1u: {
       // Gouraud 
-      color = input.gouraudColor;
+      out.color = vec4<f32>(input.gouraudColor, 1.0);
     }
     case 2u: {
       // Phong 
-      color = phongLighting(N, input.worldPos);
+      out.color = vec4<f32>(phongLighting(N, input.worldPos), 1.0);
     }
-    default: {
+    case 3u: {
       // Blinn-Phong
-      color = blinnPhongLighting(N, input.worldPos);
+      out.color = vec4<f32>(blinnPhongLighting(N, input.worldPos), 1.0);
+    } default : {
+      out.color = vec4<f32>(normalColors(N), 1.0);
     }
   }
 
-  return vec4<f32>(color, 1.0);
+  return out;
 }
