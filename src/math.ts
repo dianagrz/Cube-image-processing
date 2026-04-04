@@ -26,7 +26,11 @@ export const vec3 = {
     const len = Math.hypot(v[0], v[1], v[2]) || 1;
     return [v[0] / len, v[1] / len, v[2] / len];
   },
+  length(v: Vec3): number {
+    return Math.hypot(v[0], v[1], v[2]);
+  },
 };
+
 
 export const mat4 = {
   identity(): Mat4 {
@@ -138,6 +142,21 @@ export const mat4 = {
     const c = Math.cos(rad), s = Math.sin(rad);
     const m = mat4.identity();
     m[0] = c; m[1] = s; m[4] = -s; m[5] = c;
+    return m;
+  },
+
+  /** Rotation matrix from axis-angle */
+  rotationAxisAngle(axis: Vec3, angle: number): Mat4 {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    
+    const [x, y, z] = axis;
+    const m = mat4.identity();
+    
+    m[0] = x*x+(1-x*x)*c;     m[4] = x*y*(1-c)-z*s;   m[8] = x*z*(1-c)+y*s;   m[12] = 0;
+    m[1] = x*y*(1-c)+z*s;     m[5] = y*y+(1-y*y)*c;   m[9] = y*z*(1-c)-x*s;   m[13] = 0;
+    m[2] = x*z*(1-c)-y*s;     m[6] = z*y*(1-c)+x*s;   m[10] = z*z+(1-z*z)*c;  m[14] = 0;
+    m[3] = 0;                 m[7] = 0;                m[11] = 0;               m[15] = 1;
     return m;
   },
 

@@ -3,8 +3,8 @@
 import "./style.css";
 import shaderCode from "./shader.wgsl?raw";
 import { Camera } from "./camera";
+import { calculateBoundingSphere } from "./camera";
 import { mat4 } from "./math";
-import type { Vec3 } from "./math";
 import type { Vec2 } from "./math";
 import { gui, hexToRgb, initGUI, updateLightDisplay } from "./gui";
 import type { ObjData } from "./object";
@@ -133,6 +133,13 @@ const bindGroup = device.createBindGroup({
   entries: [{ binding: 0, resource: { buffer: uniformBuffer } }],
 });
 
+// Helper function to update camera when shape changes
+function updateCameraForShape(shape: ObjData) {
+  const bs = calculateBoundingSphere(shape.vertices);
+  // Add some padding to the radius so the object isn't right at the near plane
+  const paddedRadius = bs.radius * 1.1;
+  camera.setTarget(bs.center, paddedRadius);
+}
 
 // GUI
 initGUI(
@@ -140,6 +147,7 @@ initGUI(
     activeShape = shape === "cube" ? cube_obj : sphere_obj;
     vertexBuffer.destroy();
     ({ buf: vertexBuffer, count: vertexCount } = buildVertexBuffer(activeShape));
+    updateCameraForShape(activeShape);
   },
   objText => {
     // Parse uploaded OBJ file
@@ -147,27 +155,27 @@ initGUI(
     activeShape = uploadedObj;
     vertexBuffer.destroy();
     ({ buf: vertexBuffer, count: vertexCount } = buildVertexBuffer(uploadedObj));
+    updateCameraForShape(activeShape);
   } 
 );
 
 // Camera
-const camera = new Camera();
-camera.position = [0, 0, 5];
+const camera = new Camera(canvas); //passing canvas as a parameter to be able to detect mouse in camera object
+updateCameraForShape(activeShape);
+/** 
 const keys = new Set<string>();
 window.addEventListener("keydown", e => keys.add(e.key));
 window.addEventListener("keyup",   e => keys.delete(e.key));
-
+**/
 
 // Render loop
 let lastTime    = performance.now();
 const startTime = performance.now();
 
 function frame(now: number) {
-  const dt = Math.min(0.033, (now - lastTime) / 1000);
+  const _dt = Math.min(0.033, (now - lastTime) / 1000);
   lastTime = now;
   const t  = (now - startTime) / 1000;
-
-  camera.update(keys, dt);
 
   const aspect = canvas.width / canvas.height;
   const proj   = mat4.perspective((60 * Math.PI) / 180, aspect, 0.1, 100);
@@ -192,7 +200,8 @@ function frame(now: number) {
   uData[48] = lx;          uData[49] = ly;          uData[50] = lz; uData[51] = 0;
   uData[52] = lr;          uData[53] = lg;           uData[54] = lb; uData[55] = 0;
   uData[56] = gui.ambient; uData[57] = gui.diffuse;  uData[58] = gui.specular; uData[59] = gui.shininess;
-  uData[60] = camera.position[0]; uData[61] = camera.position[1]; uData[62] = camera.position[2];
+  const camPos = camera.getPosition();
+  uData[60] = camPos[0]; uData[61] = camPos[1]; uData[62] = camPos[2];
   uData32[63] = gui.modelId;//<-must be u32 bits
   uData[64] = or; uData[65] = og; uData[66] = ob;
   uData[67] = t;
