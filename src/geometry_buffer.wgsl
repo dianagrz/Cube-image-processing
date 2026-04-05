@@ -22,6 +22,9 @@ struct Uniforms {
 };
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
+@group(0) @binding(1) var texture_sampler      : sampler;
+@group(0) @binding(2) var gbuf_albedo   : texture_2d<f32>;
+
 
 struct VSIn {
   @location(0) position : vec3<f32>,
@@ -111,6 +114,9 @@ fn fs_main(input: VSOut) -> GBufferOut {
   }
   else if u.model_id == 5u {
     out.albedo = vec4<f32>(input.uv, 0.0, 1.0);
+  }
+  else if u.model_id == 6u {
+    out.albedo = vec4<f32>(textureSample(gbuf_albedo, texture_sampler, input.uv).xyz, 1.0);
   }
   else {
     out.albedo = vec4<f32>(u.objectColor, 1.0);

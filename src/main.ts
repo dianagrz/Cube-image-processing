@@ -5,7 +5,7 @@ import gBufferShaderCode from "./geometry_buffer.wgsl?raw";
 import lightShaderCode from "./light_shader.wgsl?raw";
 import { Camera } from "./camera";
 import { calculateBoundingSphere } from "./camera";
-import { mat4 } from "./math";
+import { mat4, vec3 } from "./math";
 import type { Vec2 } from "./math";
 import { gui, hexToRgb, initGUI, updateLightDisplay } from "./gui";
 import type { ObjData } from "./object";
@@ -90,15 +90,21 @@ function buildVertexBuffer(shape: ObjData): { buf: GPUBuffer; count: number } {
   // Build interleaved vertex data from parsed OBJ geometry
   // Layout: position (3), normal (3), uv (2) => 8 floats per vertex
   const data: number[] = [];
+  const boundingSphere = calculateBoundingSphere(shape.vertices);
 
   for (const face of shape.faces) {
     for (const fv of face.vertices) {
       const pos = shape.vertices[fv.vertexIndex];
       const norm = shape.normals[fv.vertexIndex];  // always use computed vertex normals
-      const uv = fv.uvIndex >= 0 ? shape.uvs[fv.uvIndex] : [0, 0] as Vec2;
       data.push(pos[0], pos[1], pos[2]);
       data.push(norm[0], norm[1], norm[2]);
-      data.push(uv[0], uv[1]);
+
+      const normCoor = vec3.normalize(vec3.sub(pos, boundingSphere.center));
+      const phi   = Math.atan2(normCoor[2], normCoor[0]);
+      const theta = Math.asin(Math.max(-1, Math.min(1, normCoor[1])));
+      const u = 0.5 + phi   / (2 * Math.PI);
+      const v = 0.5 + theta / Math.PI;
+      data.push(u, v);
     }
   }
 
@@ -146,7 +152,76 @@ const uData     = new Float32Array(uArrayBuf);
 const uData32   = new Uint32Array(uArrayBuf);
 
 // PIPELINES
-const gbufSampler = device.createSampler();
+async function loadTextureOrCheckerboard(url: string): Promise<GPUTexture> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
+
+    const blob = await res.blob();
+    const image = await createImageBitmap(blob, { colorSpaceConversion: "none" });
+
+    const tex = device.createTexture({
+      size: [image.width, image.height, 1],
+      format: "rgba8unorm",
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.RENDER_ATTACHMENT, // safe, avoids Dawn validation issues
+    });
+
+
+    device.queue.copyExternalImageToTexture(
+      { source: image },
+      { texture: tex },
+      [image.width, image.height]
+    );
+
+    return tex;
+  } catch (err) {
+    console.warn("Texture load failed, using checkerboard fallback:", err);
+
+    const w = 128;
+    const h = 128;
+    const data = new Uint8Array(w * h * 4);
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const checker = ((x >> 4) & 1) ^ ((y >> 4) & 1);
+        const c = checker ? 230 : 35;
+        data[i + 0] = c;
+        data[i + 1] = c;
+        data[i + 2] = c;
+        data[i + 3] = 255;
+      }
+    }
+
+    const tex = device.createTexture({
+      size: [w, h, 1],
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+
+    // 128 * 4 = 512 (multiple of 256, valid bytesPerRow)
+    device.queue.writeTexture(
+      { texture: tex },
+      data,
+      { bytesPerRow: w * 4, rowsPerImage: h },
+      [w, h, 1]
+    );
+
+    return tex;
+  }
+}
+
+const texture = await loadTextureOrCheckerboard("/textures/image.png");
+
+const textureSampler = device.createSampler({
+  magFilter: "linear",
+  minFilter: "linear",
+  addressModeU: "repeat",
+  addressModeV: "repeat",
+});
 
 // Geometry pipeline 
 const geoShader = device.createShaderModule({ label: "Geometry Shader", code: gBufferShaderCode });
@@ -180,7 +255,10 @@ const geoPipeline = device.createRenderPipeline({
 
 const geoBindGroup = device.createBindGroup({
   layout: geoPipeline.getBindGroupLayout(0),
-  entries: [{ binding: 0, resource: { buffer: uniformBuffer } }],
+  entries: [{ binding: 0, resource: { buffer: uniformBuffer } },
+  { binding: 1, resource: textureSampler },
+  { binding: 2, resource: texture.createView() }
+  ],
 });
 
 //lighting pipeline
@@ -252,6 +330,7 @@ const keys = new Set<string>();
 window.addEventListener("keydown", e => keys.add(e.key));
 window.addEventListener("keyup",   e => keys.delete(e.key));
 **/
+
 
 // Render loop
 let lastTime    = performance.now();
