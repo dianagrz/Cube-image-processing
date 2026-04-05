@@ -237,6 +237,9 @@ fn fs_main(input: VSOut) -> FSOut {
     case 5u: {
       out.color = vec4<f32>(albedo, 1.0);
     }
+    case 6u: {
+      out.color = vec4<f32>(albedo, 1.0);
+    }
     default: {
       out.color = vec4<f32>(1.0, 0.0, 1.0, 1.0); 
     }
