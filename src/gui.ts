@@ -70,7 +70,8 @@ export function initGUI(
       <button class="model-btn" data-id="2">Phong</button>
       <button class="model-btn" data-id="3">Blinn-Phong</button>
       <button class="model-btn" data-id="4">Normals</button>
-
+      <button class="model-btn" data-id="5">Wireframe</button>
+      <button class="model-btn" data-id="6">Texture</button>
     </div>
     <div class="model-desc" id="model-desc"></div>
   </div>

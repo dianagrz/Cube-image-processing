@@ -41,21 +41,18 @@ struct Uniforms {
 
 @group(0) @binding(0) var<uniform> u : Uniforms;
 
-// ── Vertex shader I/O 
+//Data from geometry buffer
+@group(1) @binding(0) var gbuf_pos      : texture_2d<f32>;
+@group(1) @binding(1) var gbuf_normal   : texture_2d<f32>;
+@group(1) @binding(2) var gbuf_albedo   : texture_2d<f32>;
+@group(1) @binding(3) var gbuf_material : texture_2d<f32>;
+
 struct VSIn {
-  @location(0) position : vec3<f32>,
-  @location(1) normal   : vec3<f32>,
-  @location(2) uv       : vec2<f32>,
+  @builtin(vertex_index) vi : u32,
 };
 
 struct VSOut {
   @builtin(position) clipPos : vec4<f32>,
-  @location(0) worldPos      : vec3<f32>,   // fragment position in world space
-  @location(1) worldNormal   : vec3<f32>,   // interpolated world-space normal
-  @location(2) uv            : vec2<f32>,
-  // TODO (Gouraud): compute and store the light colour here in vs_main,
-  // then read it back in fs_main instead of re-computing lighting per fragment
-  @location(3) gouraudColor  : vec3<f32>,
 };
 
 struct FSOut {
@@ -97,35 +94,6 @@ fn flatShading(fragWorldPos: vec3<f32>) -> vec3<f32> {
 
   return (ambientC + diffuseC + specularC) * u.objectColor;
 }
-
-// Gouraud shading
-// Called ONCE PER VERTEX in vs_main, not per fragment.
-
-fn gouraudLighting(N: vec3<f32>, vertWorldPos: vec3<f32>) -> vec3<f32> {
-  //function is called with the passed vertex normal
-
-  // ── Standard lighting terms
-  let L = normalize(u.lightPos - vertWorldPos);  // direction TO the light
-  let V = normalize(u.camPos   - vertWorldPos);  // direction TO the camera
-
-  // Ambient: constant low-level light so dark side isn't pure black
-  let ambientC = u.ambient * u.lightColor;
-
-  // Diffuse: Lambertian — cos(angle between N and L), clamped to [0,1]
-  let NdotL    = max(dot(N, L), 0.0);
-  let diffuseC = u.diffuse * NdotL * u.lightColor;
-
-  // Specular: Phong reflection — angle between reflected light and view direction
-  var specularC = vec3<f32>(0.0);
-  if NdotL > 0.0 {
-    let R = reflect(-L, N);                              // perfect mirror direction
-    let RdotV = max(dot(R, V), 0.0);
-    specularC = u.specular * pow(RdotV, u.shininess) * u.lightColor;
-  }
-
-  return (ambientC + diffuseC + specularC) * u.objectColor;
-}
-
 
 // Phong shading 
 // Called ONCE PER FRAGMENT in fs_main.
@@ -184,13 +152,12 @@ fn blinnPhongLighting(N: vec3<f32>, fragWorldPos: vec3<f32>) -> vec3<f32> {
   return (ambientC + diffuseC + specularC) * u.objectColor;
 }
 
-fn normalColors(N: vec3<f32>) -> vec3<f32> {
-  // Normals are in [-1,1] and textures in [0,1]
-  return N * 0.5 + 0.5;
-}
+
 
 // ── Vertex shader
 // Transforms geometry to clip space and prepares interpolated data for the fragment shader.
+// Vertex processing was moved to geometry pass
+/*
 @vertex
 fn vs_main(input: VSIn) -> VSOut {
   var out: VSOut;
@@ -212,6 +179,22 @@ fn vs_main(input: VSIn) -> VSOut {
 
   return out;
 }
+*/
+@vertex
+fn vs_main(input: VSIn) -> VSOut {
+  var out: VSOut;
+  
+  // Two triangles forming a fullscreen quad, packed into 4 vertices
+  var pos = array<vec2<f32>, 4>(
+    vec2<f32>(-1.0, -1.0),
+    vec2<f32>( 1.0, -1.0),
+    vec2<f32>(-1.0,  1.0),
+    vec2<f32>( 1.0,  1.0),
+  );
+  
+  out.clipPos = vec4<f32>(pos[input.vi], 0.0, 1.0);
+  return out;
+}
 
 // ── Fragment shader
 // Dispatches to the correct lighting function based on model_id
@@ -219,28 +202,43 @@ fn vs_main(input: VSIn) -> VSOut {
 @fragment
 fn fs_main(input: VSOut) -> FSOut {
   var out: FSOut;
-  let N = normalize(input.worldNormal);  // smooth interpolated normal
+  
+  let coord = vec2<i32>(i32(input.clipPos.x), i32(input.clipPos.y));
 
-  out.normalColor = normalColors(N);
+  let posData  = textureLoad(gbuf_pos,      coord, 0);
+  let normData = textureLoad(gbuf_normal,   coord, 0);
+  let albData  = textureLoad(gbuf_albedo,   coord, 0);
+  let matData  = textureLoad(gbuf_material, coord, 0);
+
+  let fragWorldPos = posData.xyz;
+  let N            = normalize(normData.xyz);
+  let albedo       = albData.xyz;
 
   switch u.model_id {
     case 0u: {
       // Flat 
-      out.color = vec4<f32>(flatShading(input.worldPos), 1.0);
+      out.color = vec4<f32>(flatShading(fragWorldPos), 1.0);
     }
     case 1u: {
       // Gouraud 
-      out.color = vec4<f32>(input.gouraudColor, 1.0);
+      out.color = vec4<f32>(albedo, 1.0);
     }
     case 2u: {
       // Phong 
-      out.color = vec4<f32>(phongLighting(N, input.worldPos), 1.0);
+      out.color = vec4<f32>(phongLighting(N, fragWorldPos), 1.0);
     }
     case 3u: {
       // Blinn-Phong
-      out.color = vec4<f32>(blinnPhongLighting(N, input.worldPos), 1.0);
-    } default : {
-      out.color = vec4<f32>(normalColors(N), 1.0);
+      out.color = vec4<f32>(blinnPhongLighting(N, fragWorldPos), 1.0);
+    } 
+    case 4u: {
+      out.color = vec4<f32>(albedo, 1.0);
+    }
+    case 5u: {
+      out.color = vec4<f32>(albedo, 1.0);
+    }
+    default: {
+      out.color = vec4<f32>(1.0, 0.0, 1.0, 1.0); 
     }
   }
 

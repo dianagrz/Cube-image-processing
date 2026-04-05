@@ -94,5 +94,6 @@ export function parseObjFile(objFileContents: string): ObjData {
     normals[i] = vec3.normalize(normals[i]);
   }
 
+  
   return { vertices, uvs, face_normals, normals, faces };
 }
