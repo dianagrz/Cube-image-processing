@@ -59,7 +59,7 @@ export function initGUI(
   const overlay = document.createElement("div");
   overlay.id = "gui";
   overlay.innerHTML = `
-<div class="gui-panel">
+<div class="gui-panel" style="overflow-y:scroll; overflow-x:hidden; height:490px;">
   <div class="gui-title">Lighting Assignment</div>
 
   <div class="gui-section">
@@ -73,7 +73,6 @@ export function initGUI(
       <button class="model-btn" data-id="5">Wireframe</button>
       <button class="model-btn" data-id="6">Texture</button>
     </div>
-    <div class="model-desc" id="model-desc"></div>
   </div>
 
   <div class="gui-section">
@@ -109,8 +108,6 @@ export function initGUI(
     <div class="color-row"><span>Object</span><input type="color" id="objectColor" value="${gui.objectColor}"></div>
     <div class="color-row"><span>Light</span><input type="color" id="lightColor"  value="${gui.lightColor}"></div>
   </div>
-
-  <div class="gui-hint">WASD/QE move · Arrows look</div>
 </div>`;
   document.body.appendChild(overlay);
 
@@ -118,7 +115,7 @@ export function initGUI(
   function updateDesc() {
     document.getElementById("model-desc")!.textContent = MODEL_DESCS[gui.modelId];
   }
-  updateDesc();
+  //updateDesc();
 
   // Shading model buttons
   document.querySelectorAll<HTMLButtonElement>(".model-btn").forEach(btn => {
@@ -126,7 +123,7 @@ export function initGUI(
       gui.modelId = Number(btn.dataset.id);
       document.querySelectorAll(".model-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
-      updateDesc();
+      //updateDesc();
     });
   });
 

@@ -95,5 +95,5 @@ export function parseObjFile(objFileContents: string): ObjData {
   }
 
   
-  return { vertices, uvs, face_normals, normals, faces };
+  return { vertices, uvs, face_normals, normals, faces: triangles };
 }

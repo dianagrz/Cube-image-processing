@@ -87,24 +87,26 @@ const sphere_obj = parseObjFile(sphereObjText);
 let activeShape: ObjData = cube_obj;
 
 function buildVertexBuffer(shape: ObjData): { buf: GPUBuffer; count: number } {
-  // Build interleaved vertex data from parsed OBJ geometry
-  // Layout: position (3), normal (3), uv (2) => 8 floats per vertex
   const data: number[] = [];
   const boundingSphere = calculateBoundingSphere(shape.vertices);
 
   for (const face of shape.faces) {
     for (const fv of face.vertices) {
       const pos = shape.vertices[fv.vertexIndex];
-      const norm = shape.normals[fv.vertexIndex];  // always use computed vertex normals
+      const norm = shape.normals[fv.vertexIndex];  // uses computed vertex normals
       data.push(pos[0], pos[1], pos[2]);
       data.push(norm[0], norm[1], norm[2]);
 
+      // recomputes uvs for spherical mapping
       const normCoor = vec3.normalize(vec3.sub(pos, boundingSphere.center));
       const phi   = Math.atan2(normCoor[2], normCoor[0]);
       const theta = Math.asin(Math.max(-1, Math.min(1, normCoor[1])));
+      //const phi   = Math.atan2(shape.normals[fv.vertexIndex][2], shape.normals[fv.vertexIndex][0]);
+      //const theta = Math.asin(Math.max(-1, Math.min(1, shape.normals[fv.vertexIndex][1])));
       const u = 0.5 + phi   / (2 * Math.PI);
-      const v = 0.5 + theta / Math.PI;
+      const v = 0.5 - theta / Math.PI;
       data.push(u, v);
+      //data.push(shape.uvs[fv.uvIndex][0], shape.uvs[fv.uvIndex][1]);
     }
   }
 
