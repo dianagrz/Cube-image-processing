@@ -235,7 +235,7 @@ async function loadTextureOrCheckerboard(url: string): Promise<GPUTexture> {
   }
 }
 
-const texture = await loadTextureOrCheckerboard("/textures/image.png");
+const texture = await loadTextureOrCheckerboard("textures/image.png");
 
 const textureSampler = device.createSampler({
   magFilter: "linear",
