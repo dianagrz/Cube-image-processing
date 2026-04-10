@@ -30,6 +30,7 @@ struct VSIn {
   @location(0) position : vec3<f32>,
   @location(1) normal   : vec3<f32>,
   @location(2) uv       : vec2<f32>,
+  @location(3) barycentric : vec3<f32>,
 };
 
 struct VSOut {
@@ -37,6 +38,7 @@ struct VSOut {
   @location(0) worldPos      : vec3<f32>,
   @location(1) worldNormal   : vec3<f32>,
   @location(2) uv            : vec2<f32>,
+  @location(3) barycentric   : vec3<f32>,
 };
 
 // G-Buffer output — one slot per render target.
@@ -46,6 +48,7 @@ struct GBufferOut {
   @location(1) normal    : vec4<f32>,  
   @location(2) albedo    : vec4<f32>,  // xyz = object color,   w = 1
   @location(3) material  : vec4<f32>,  // x=ambient, y=diffuse, z=specular, w=shininess
+  @location(4) barycentric : vec4<f32>, // for wireframe rendering
 };
 
 
@@ -92,6 +95,7 @@ fn vs_main(input: VSIn) -> VSOut {
   out.worldPos    = worldPos4.xyz;
   out.worldNormal = normalize(worldNormal4.xyz);
   out.uv          = input.uv;
+  out.barycentric = input.barycentric;
 
   return out;
 }
@@ -105,6 +109,7 @@ fn fs_main(input: VSOut) -> GBufferOut {
   out.normal   = vec4<f32>(normalize(input.worldNormal), 0.0);
   out.albedo   = vec4<f32>(u.objectColor, 1.0);
   out.material = vec4<f32>(u.ambient, u.diffuse, u.specular, u.shininess / 255.0);
+  out.barycentric = vec4<f32>(input.barycentric, 0.0);
 
   if u.model_id == 1u {
     out.albedo = vec4<f32>(gouraudLighting(input.worldNormal, input.worldPos), 1.0);
@@ -112,9 +117,7 @@ fn fs_main(input: VSOut) -> GBufferOut {
   else if u.model_id == 4u  {
     out.albedo = vec4<f32>(normalColors(input.worldNormal), 1.0);
   }
-  else if u.model_id == 5u {
-    out.albedo = vec4<f32>(input.uv, 0.0, 1.0);
-  }
+  //5 is wireframe, we don't need to change the albedo
   else if u.model_id == 6u {
     out.albedo = vec4<f32>(textureSample(gbuf_albedo, texture_sampler, input.uv).xyz, 1.0);
   }

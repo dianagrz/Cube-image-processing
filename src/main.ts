@@ -35,6 +35,7 @@ let gbufPos: GPUTexture | null = null;
 let gbufNormal: GPUTexture | null = null;
 let gbufAlbedo: GPUTexture | null = null;
 let gbufMaterial: GPUTexture | null = null;
+let gbufWireframe: GPUTexture | null = null;
 
 let lightPipeline: GPURenderPipeline | null = null;
 
@@ -48,6 +49,7 @@ function resize() {
   gbufNormal?.destroy();
   gbufAlbedo?.destroy();
   gbufMaterial?.destroy();
+  gbufWireframe?.destroy();
 
   depthTexture = device.createTexture({
     size: [canvas.width, canvas.height],
@@ -74,6 +76,11 @@ function resize() {
     format: "rgba8unorm",
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
   }); 
+  gbufWireframe = device.createTexture({
+    size: [canvas.width, canvas.height],
+    format: "rgba16float",
+    usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+  });
   if (lightPipeline) rebuildLightingBindGroup();
 }
 resize();
@@ -91,22 +98,34 @@ function buildVertexBuffer(shape: ObjData): { buf: GPUBuffer; count: number } {
   const boundingSphere = calculateBoundingSphere(shape.vertices);
 
   for (const face of shape.faces) {
+    let i = 0;
     for (const fv of face.vertices) {
       const pos = shape.vertices[fv.vertexIndex];
-      const norm = shape.normals[fv.vertexIndex];  // uses computed vertex normals
+      const norm = shape.normals[fv.vertexIndex]; 
+      const uv = shape.uvs[fv.uvIndex];
+      //const bar = shape.barycentrics[fv.vertexIndex];  // uses computed vertex normals
       data.push(pos[0], pos[1], pos[2]);
       data.push(norm[0], norm[1], norm[2]);
 
       // recomputes uvs for spherical mapping
-      const normCoor = vec3.normalize(vec3.sub(pos, boundingSphere.center));
-      const phi   = Math.atan2(normCoor[2], normCoor[0]);
-      const theta = Math.asin(Math.max(-1, Math.min(1, normCoor[1])));
-      //const phi   = Math.atan2(shape.normals[fv.vertexIndex][2], shape.normals[fv.vertexIndex][0]);
-      //const theta = Math.asin(Math.max(-1, Math.min(1, shape.normals[fv.vertexIndex][1])));
-      const u = 0.5 + phi   / (2 * Math.PI);
-      const v = 0.5 - theta / Math.PI;
-      data.push(u, v);
-      //data.push(shape.uvs[fv.uvIndex][0], shape.uvs[fv.uvIndex][1]);
+      if (activeShape !== cube_obj) {
+        const normCoor = vec3.normalize(vec3.sub(pos, boundingSphere.center));
+        const phi   = Math.atan2(normCoor[2], normCoor[0]);
+        const theta = Math.asin(Math.max(-1, Math.min(1, normCoor[1])));
+        //const phi   = Math.atan2(shape.normals[fv.vertexIndex][2], shape.normals[fv.vertexIndex][0]);
+        //const theta = Math.asin(Math.max(-1, Math.min(1, shape.normals[fv.vertexIndex][1])));
+        const u = 0.5 + phi   / (2 * Math.PI);
+        const v = 0.5 - theta / Math.PI;
+        data.push(u, v);
+        //data.push(shape.uvs[fv.uvIndex][0], shape.uvs[fv.uvIndex][1]);
+      } else {
+        data.push(uv[0], uv[1]);
+      }
+
+      if (i == 0) data.push(1, 0, 0);
+      else if (i == 1) data.push(0, 1, 0);
+      else data.push(0, 0, 1);
+      i++;
     }
   }
 
@@ -119,7 +138,7 @@ function buildVertexBuffer(shape: ObjData): { buf: GPUBuffer; count: number } {
  
   console.log(vertexData);
 
-  return { buf, count: vertexData.length / 8 };
+  return { buf, count: vertexData.length / 11 };
 }
 
 let { buf: vertexBuffer, count: vertexCount } = buildVertexBuffer(activeShape);
@@ -235,11 +254,12 @@ const geoPipeline = device.createRenderPipeline({
     module: geoShader,
     entryPoint: "vs_main",
     buffers: [{
-      arrayStride: 8 * 4,
+      arrayStride: 11 * 4,
       attributes: [
         { shaderLocation: 0, offset: 0,     format: "float32x3" }, // position
         { shaderLocation: 1, offset: 3 * 4, format: "float32x3" }, // normal
         { shaderLocation: 2, offset: 6 * 4, format: "float32x2" }, // uv
+        { shaderLocation: 3, offset: 8 * 4, format: "float32x3" }, // barycentrics 
       ],
     }],
   },
@@ -250,6 +270,7 @@ const geoPipeline = device.createRenderPipeline({
     { format: "rgba16float" }, // @location(1) normal
     { format: "rgba8unorm"  }, // @location(2) albedo
     { format: "rgba8unorm"  }, // @location(3) material
+    { format: "rgba16float"  }, // @location(4) wireframe
   ], },
   primitive: { topology: "triangle-list", cullMode: "back" },
   depthStencil: { format: "depth24plus", depthWriteEnabled: true, depthCompare: "less" },
@@ -270,7 +291,23 @@ lightPipeline = device.createRenderPipeline({
   label: "Lighting Pipeline",
   layout: "auto",
   vertex:   { module: lightShader, entryPoint: "vs_main" }, // doesn't recieve buffers, they're in geometry pass
-  fragment: { module: lightShader, entryPoint: "fs_main", targets: [{ format }] },
+  fragment: { module: lightShader, entryPoint: "fs_main", 
+    targets: [{
+      format,
+      blend: {
+        color: {
+          srcFactor: "src-alpha",
+          dstFactor: "one-minus-src-alpha",
+          operation: "add",
+        },
+        alpha: {
+          srcFactor: "one",
+          dstFactor: "zero",
+          operation: "add",
+        },
+      },
+    }],
+  },
   primitive: { topology: "triangle-strip" },
 });
 
@@ -278,7 +315,7 @@ lightPipeline = device.createRenderPipeline({
 let lightBindGroup: GPUBindGroup;
 
 function rebuildLightingBindGroup() {
-  if (!gbufPos || !gbufNormal || !gbufAlbedo || !gbufMaterial) return;
+  if (!gbufPos || !gbufNormal || !gbufAlbedo || !gbufMaterial || !gbufWireframe) return;
   lightBindGroup = device.createBindGroup({
     layout: lightPipeline.getBindGroupLayout(1),
     entries: [
@@ -286,6 +323,7 @@ function rebuildLightingBindGroup() {
       { binding: 1, resource: gbufNormal.createView()   },
       { binding: 2, resource: gbufAlbedo.createView()   },
       { binding: 3, resource: gbufMaterial.createView() },
+      { binding: 4, resource: gbufWireframe.createView() },
     ],
   });
 }
@@ -343,7 +381,7 @@ function frame(now: number) {
   const t  = (now - startTime) / 1000;
 
   const aspect = canvas.width / canvas.height;
-  const proj   = mat4.perspective((60 * Math.PI) / 180, aspect, 0.1, 100);
+  const proj   = mat4.perspective((60 * Math.PI) / 180, aspect, 0.1, 500);
   const view   = camera.getViewMatrix();
   const model  = mat4.identity();
   const normM  = mat4.normalMatrix(model);
@@ -382,6 +420,7 @@ function frame(now: number) {
       { view: gbufNormal!.createView(),   clearValue: [0,0,0,0], loadOp: "clear", storeOp: "store" },
       { view: gbufAlbedo!.createView(),   clearValue: [0,0,0,0], loadOp: "clear", storeOp: "store" },
       { view: gbufMaterial!.createView(), clearValue: [0,0,0,0], loadOp: "clear", storeOp: "store" },
+      { view: gbufWireframe!.createView(), clearValue: [0,0,0,0], loadOp: "clear", storeOp: "store" },
     ],
     depthStencilAttachment: {
       view: depthTexture!.createView(),
@@ -394,11 +433,11 @@ function frame(now: number) {
   geoPass.draw(vertexCount);
   geoPass.end();
 
-  // ── Pass 2: Lighting — fullscreen quad reads G-Buffer
+  // Lighting pass — reads G-Buffer
   const lightPass = encoder.beginRenderPass({
     colorAttachments: [{
       view: context.getCurrentTexture().createView(),
-      clearValue: { r: 0.08, g: 0.08, b: 0.12, a: 1 },
+      clearValue: { r: 0.08, g: 0.08, b: 0.12, a: 1.0 },
       loadOp: "clear", storeOp: "store",
     }],
   });

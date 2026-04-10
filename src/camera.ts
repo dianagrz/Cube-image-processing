@@ -107,12 +107,22 @@ export function calculateBoundingSphere(vertices: Vec3[]): BoundingSphere {
     return { center: [0, 0, 0], radius: 1 };
   }
 
-  let center: Vec3 = [0, 0, 0];
-  for (const v of vertices) {
-    center = vec3.add(center, v);
-  }
-  center = vec3.scale(center, 1 / vertices.length);
+  let min: Vec3 = [Infinity,  Infinity,  Infinity];
+  let max: Vec3 = [-Infinity, -Infinity, -Infinity];
 
+  for (const v of vertices) {
+    min = [Math.min(min[0], v[0]), Math.min(min[1], v[1]), Math.min(min[2], v[2])];
+    max = [Math.max(max[0], v[0]), Math.max(max[1], v[1]), Math.max(max[2], v[2])];
+  }
+
+  // Center is the midpoint of the AABB
+  const center: Vec3 = [
+    (min[0] + max[0]) / 2,
+    (min[1] + max[1]) / 2,
+    (min[2] + max[2]) / 2,
+  ];
+
+  // Radius is the distance from center to the farthest vertex
   let radius = 0;
   for (const v of vertices) {
     const dist = vec3.length(vec3.sub(v, center));

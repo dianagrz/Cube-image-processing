@@ -18,6 +18,7 @@ export type ObjData = {
   face_normals: Vec3[];
   normals: Vec3[];
   faces: Face[];
+  barycentrics : Vec3[];
 };
 
 function triangulate(face: FaceVertex[]): FaceVertex[][] {
@@ -39,6 +40,7 @@ export function parseObjFile(objFileContents: string): ObjData {
   const uvs: Vec2[] = [];
   const face_normals: Vec3[] = [];
   const faces: Face[] = [];
+  const barycentrics: Vec3[] = [];
 
   const lines = objFileContents.split("\n");
   for (const line of lines) {
@@ -95,5 +97,5 @@ export function parseObjFile(objFileContents: string): ObjData {
   }
 
   
-  return { vertices, uvs, face_normals, normals, faces: triangles };
+  return { vertices, uvs, face_normals, normals, faces: triangles, barycentrics };
 }

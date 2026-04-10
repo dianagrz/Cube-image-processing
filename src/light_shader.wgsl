@@ -46,6 +46,7 @@ struct Uniforms {
 @group(1) @binding(1) var gbuf_normal   : texture_2d<f32>;
 @group(1) @binding(2) var gbuf_albedo   : texture_2d<f32>;
 @group(1) @binding(3) var gbuf_material : texture_2d<f32>;
+@group(1) @binding(4) var gbuf_wireframe : texture_2d<f32>;
 
 struct VSIn {
   @builtin(vertex_index) vi : u32,
@@ -57,7 +58,6 @@ struct VSOut {
 
 struct FSOut {
   @location(0) color : vec4<f32>,
-  @location(1) normalColor : vec3<f32>,
 };
 
 //Flat shading
@@ -151,9 +151,6 @@ fn blinnPhongLighting(N: vec3<f32>, fragWorldPos: vec3<f32>) -> vec3<f32> {
 
   return (ambientC + diffuseC + specularC) * u.objectColor;
 }
-
-
-
 // ── Vertex shader
 // Transforms geometry to clip space and prepares interpolated data for the fragment shader.
 // Vertex processing was moved to geometry pass
@@ -209,32 +206,38 @@ fn fs_main(input: VSOut) -> FSOut {
   let normData = textureLoad(gbuf_normal,   coord, 0);
   let albData  = textureLoad(gbuf_albedo,   coord, 0);
   let matData  = textureLoad(gbuf_material, coord, 0);
+  let barData  = textureLoad(gbuf_wireframe, coord, 0);
+
+  if posData.w == 0.0 { discard; }
 
   let fragWorldPos = posData.xyz;
   let N            = normalize(normData.xyz);
   let albedo       = albData.xyz;
 
+  if u.model_id == 5u {
+    let dist = min(min(barData.x, barData.y), barData.z);
+    if dist < 0.01 {
+      out.color = vec4<f32>(1.0, 1.0, 1.0, 1.0); // edge
+    } else {
+      discard; // transparent 
+    }
+    return out;
+  }
+
   switch u.model_id {
-    case 0u: {
-      // Flat 
+    case 0u: { // Flat 
       out.color = vec4<f32>(flatShading(fragWorldPos), 1.0);
     }
-    case 1u: {
-      // Gouraud 
+    case 1u: { // Gouraud 
       out.color = vec4<f32>(albedo, 1.0);
     }
-    case 2u: {
-      // Phong 
+    case 2u: { // Phong 
       out.color = vec4<f32>(phongLighting(N, fragWorldPos), 1.0);
     }
-    case 3u: {
-      // Blinn-Phong
+    case 3u: { // Blinn-Phong
       out.color = vec4<f32>(blinnPhongLighting(N, fragWorldPos), 1.0);
     } 
     case 4u: {
-      out.color = vec4<f32>(albedo, 1.0);
-    }
-    case 5u: {
       out.color = vec4<f32>(albedo, 1.0);
     }
     case 6u: {
