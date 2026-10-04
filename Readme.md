@@ -1,174 +1,153 @@
-# Lighting Models — WebGPU
+# WebGPU Deferred Shading Lab
 
-WebGPU assignment where you implement real-time lighting models from scratch: **Gouraud**, **Phong**, and **Blinn-Phong** shading, plus generate a **UV sphere** geometry.
+An interactive, browser-based 3D model viewer built from scratch with **WebGPU**, **WGSL** and **TypeScript**: no rendering engine, no math library. Load any `.obj` model, orbit around it with an arcball camera, and compare classic lighting models side by side through a **deferred shading** pipeline with a hand-built G-buffer.
 
----
+**[▶ Live demo](https://dianagrz.github.io/Cube-image-processing/)** · requires a WebGPU-capable browser (recent Chrome, Edge, or Safari 18+).
 
-## Getting Started
-
-```bash
-npm install
-npm run dev
-```
-
-Then open your browser at the URL shown in the terminal (`http://localhost:5173`).
+<!-- Add a screenshot or GIF here, e.g.:
+![Blinn-Phong shading on a sphere](docs/screenshot.png)
+-->
 
 ---
 
-## Project Structure
+## Highlights
+
+- **Deferred rendering pipeline.** A geometry pass writes surface data into five render targets (the G-buffer); a second, full-screen lighting pass reads them back per pixel and computes the final color.
+- **Seven visualization modes.** Flat, Gouraud, Phong and Blinn-Phong shading, plus a normal-buffer view, a barycentric wireframe and texture mapping, all switchable at runtime.
+- **Custom OBJ loader.** Parses arbitrary `.obj` files uploaded from disk, triangulates n-gon faces, and computes face and per-vertex normals itself instead of trusting the file.
+- **Arcball camera with automatic framing.** Mouse-driven rotation on a virtual trackball; the camera recenters and zooms to fit every model using its bounding sphere.
+- **Procedural spherical UV mapping**, so textures can be applied to models that ship without UV coordinates.
+- **Everything hand-written:** vector and 4×4 matrix math (perspective, look-at, axis-angle rotation, normal matrix), buffer layouts and uniform packing.
+
+---
+
+## Rendering pipeline
+
+```mermaid
+flowchart LR
+    A[".obj file"] --> B["OBJ parser<br/>triangulation + normals"]
+    B --> C["Vertex buffer<br/>pos · normal · uv · barycentric"]
+    C --> D["Geometry pass<br/>(geometry_buffer.wgsl)"]
+    D --> G1["World position<br/>rgba32float"]
+    D --> G2["Normal<br/>rgba16float"]
+    D --> G3["Albedo<br/>rgba8unorm"]
+    D --> G4["Material Ka Kd Ks n<br/>rgba8unorm"]
+    D --> G5["Barycentrics<br/>rgba16float"]
+    G1 & G2 & G3 & G4 & G5 --> E["Lighting pass<br/>full-screen quad<br/>(light_shader.wgsl)"]
+    E --> F["Canvas"]
+```
+
+**Geometry pass.** Each vertex carries 11 floats (position, normal, UV, barycentric coordinate). The vertex shader transforms positions with the MVP matrix and normals with the normal matrix (inverse-transpose of the model matrix); the fragment shader does no lighting and only writes surface attributes to the G-buffer.
+
+**Lighting pass.** A four-vertex triangle strip covers the screen. For every pixel, the fragment shader fetches the G-buffer texels with `textureLoad`, discards empty pixels, and dispatches to the selected lighting model. Lighting cost therefore depends on screen resolution, not on scene complexity.
+
+The G-buffer textures are recreated whenever the window is resized, and the device is requested with a raised `maxColorAttachmentBytesPerSample` limit to fit five color attachments.
+
+---
+
+## Visualization modes
+
+| Mode | How it works |
+|---|---|
+| **Flat** | The face normal is reconstructed in the fragment shader from screen-space derivatives of world position, `normalize(cross(dpdx(p), dpdy(p)))`, giving one color per triangle. |
+| **Gouraud** | Ambient + diffuse + specular evaluated in the geometry pass and stored in the albedo target, then output directly by the lighting pass. |
+| **Phong** | Full lighting per pixel with interpolated normals; specular term from the reflection vector, `dot(reflect(-L, N), V)ⁿ`. |
+| **Blinn-Phong** | Same as Phong, but the specular term uses the half-vector `H = normalize(L + V)`, giving `dot(N, H)ⁿ`. |
+| **Normals** | Visualizes the normal buffer by mapping each component from [-1, 1] to RGB [0, 1]. |
+| **Wireframe** | Each triangle's vertices receive the barycentric coordinates (1,0,0), (0,1,0), (0,0,1); a pixel is drawn as an edge when its smallest interpolated coordinate falls below a threshold, with no extra geometry or line primitives. |
+| **Texture** | Samples an image texture with linear filtering and repeat addressing. |
+
+All lighting models share the same equation and differ only in where it runs and which normal it uses:
 
 ```
-src/
-├── main.ts        ← TASK A: implement generateSphere()
-├── shader.wgsl    ← TASK B: implement the three lighting functions
-├── camera.ts      ← provided, no changes needed
-├── math.ts        ← provided, no changes needed
-└── style.css      ← provided, no changes needed
+ambient  = Ka · lightColor
+diffuse  = Kd · max(N·L, 0) · lightColor
+specular = Ks · (specular term)ⁿ · lightColor
+color    = (ambient + diffuse + specular) · objectColor
 ```
 
 ---
 
-## Your Tasks
+## Geometry processing
 
-### Task A — Sphere Geometry
+**Normal computation.** The parser ignores `vn` lines and derives normals from the geometry: each triangle's face normal comes from the cross product of two edges, and every vertex normal is the normalized sum of the face normals of the triangles that share it.
 
-The **cube** is already implemented as a reference. 
-Your task is to fill in `generateSphere(stacks, slices)`.
+**Triangulation.** Polygonal faces (quads, n-gons) are split into triangles with a fan from the first vertex, so models exported from most 3D tools load without preprocessing.
 
-A UV sphere is built from a latitude/longitude grid. For each vertex at ring `i` and column `j`:
+**Bounding sphere.** The center is the midpoint of the axis-aligned bounding box and the radius is the distance to the farthest vertex. It is used both to frame the camera and as the origin for spherical UV mapping.
 
-```
-phi   = PI  * i / stacks     // latitude:  0 (top) → PI (bottom)
-theta = 2PI * j / slices     // longitude: 0 → 2PI around Y axis
-
-x = sin(phi) * cos(theta)
-y = cos(phi)                 // Y is up
-z = sin(phi) * sin(theta)
-```
-
-For a unit sphere the **normal equals the position**: `n = (x, y, z)`.
-
-UV coordinates: `u = j / slices`, `v = i / stacks`.
-
-Connect the grid into triangles (two per quad):
-
-Each vertex in the output array must follow the format: `[x, y, z, nx, ny, nz, u, v]` — the same 8-float stride as the cube so the same GPU pipeline handles both shapes.
-
----
-
-### Task B — Lighting Models
-
-The file header reminds you of the relevant WGSL built-ins and which functions are done vs. TODO:
-
-```wgsl
-// The uniform struct and vertex pipeline are already wired up for you.
-// Your tasks are marked with TODO comments below.
-//
-// model_id values (set by the GUI buttons):
-//   0 = Flat        implemented — study this one first
-//   1 = Gouraud     TODO
-//   2 = Phong       TODO
-//   3 = Blinn-Phong TODO
-//
-// Useful WGSL built-ins:
-//   normalize(v)        — returns unit vector
-//   dot(a, b)           — scalar dot product
-//   reflect(I, N)       — reflects incident vector I around normal N
-//   max(a, b)           — component-wise max
-//   pow(base, exp)      — power function
-//   dpdx(v), dpdy(v)    — screen-space partial derivatives (fragment stage only)
-//   cross(a, b)         — cross product
-```
-
-The **Flat shading** function is fully implemented — read it carefully before writing anything else. It shows the complete ambient + diffuse + specular formula you will reuse in all three models.
-
-All the data you need is in the uniform block `u`:
-
-| Uniform | Type | Description |
-|---|---|---|
-| `u.lightPos` | `vec3` | Light position in world space |
-| `u.lightColor` | `vec3` | RGB light colour |
-| `u.camPos` | `vec3` | Camera position in world space |
-| `u.ambient` | `f32` | Ambient coefficient Ka |
-| `u.diffuse` | `f32` | Diffuse coefficient Kd |
-| `u.specular` | `f32` | Specular coefficient Ks |
-| `u.shininess` | `f32` | Specular exponent n |
-| `u.objectColor` | `vec3` | Base colour of the object |
-
----
-
-#### 1. Gouraud Shading 
-
-Called **once per vertex** in `vs_main`, not per fragment. The GPU linearly interpolates the resulting colour across the triangle face.
-
-Gouraud lighting is identical in formula to Phong, but evaluated at vertices:
-1. Use the smooth interpolated vertex normal `N` passed in as a parameter.
-2. Compute ambient + diffuse + specular exactly as in `flatShading()`, but replace `faceN` with `N`.
-3. Return the final `vec3` colour.
-
-> **Why specular highlights can disappear:** The highlight peak might sit between vertices and get missed by linear interpolation — this is the key visual difference you should observe compared to Phong.
-
----
-
-#### 2. Phong Shading
-
-Called **once per fragment** in `fs_main`. Normals are interpolated per pixel so the highlight is computed at every pixel.
-
-1. Compute `L` and `V` from `fragWorldPos`
-2. Use the interpolated `N` (not a face normal).
-3. Specular: `R = reflect(-L, N)`, then `pow(max(dot(R, V), 0), shininess)`.
-4. Return `(ambientC + diffuseC + specularC) * u.objectColor`.
-
-> **Key difference vs Gouraud:** Because lighting runs per pixel, highlights are always sharp and correctly placed regardless of polygon count.
-
----
-
-#### 3. Blinn-Phong Shading
-
-Called **once per fragment** in `fs_main`. Everything else (ambient, diffuse) is identical to Phong — only the specular term changes.
-
-1. Compute `L` and `V` from `fragWorldPos`.
-2. Compute the **half-vector**: `H = normalize(L + V)` — the bisector between light and view directions.
-3. Specular: `pow(max(dot(N, H), 0), shininess)` — replace `reflect()` with `dot(N, H)`.
-4. Return `(ambientC + diffuseC + specularC) * u.objectColor`.
-
----
-
-## Lighting Equation Reference
-
-All four models share the same base equation — only *where* it runs and *which normal* is used differs:
+**Spherical UV parametrization.** For models other than the built-in cube, UVs are generated from the direction of each vertex relative to the bounding-sphere center:
 
 ```
-ambient  = Ka * lightColor
-diffuse  = Kd * max(dot(N, L), 0) * lightColor
-specular = Ks * pow(spec_term, n) * lightColor
-
-final = (ambient + diffuse + specular) * objectColor
+u = 0.5 + atan2(z, x) / 2π
+v = 0.5 − asin(y) / π
 ```
 
-| Model | Normal source | Specular term | Stage |
-|---|---|---|---|
-| Flat | `cross(dpdx(pos), dpdy(pos))` | `dot(R, V)` | Fragment |
-| Gouraud | per-vertex normal | `dot(R, V)` | **Vertex** |
-| Phong | interpolated per-pixel normal | `dot(R, V)` | Fragment |
-| Blinn-Phong | interpolated per-pixel normal | `dot(N, H)` | Fragment |
+**Robust texture loading.** If the texture image fails to load, the renderer generates a procedural checkerboard texture on the GPU instead of crashing.
 
 ---
 
 ## Controls
 
-| Key | Action |
+| Input | Action |
 |---|---|
-| `W A S D` | Move camera forward / left / back / right |
-| `Q E` | Move camera down / up |
-| `Arrow keys` | Rotate camera look direction |
-| GUI buttons | Switch shading model and geometry |
-| GUI sliders | Adjust Ka, Kd, Ks, shininess, light position |
+| Click + drag | Rotate the model (arcball) |
+| Shading buttons | Switch between the seven visualization modes |
+| Geometry buttons | Switch between the built-in cube and sphere |
+| File picker | Upload your own `.obj` model |
+| Material sliders | Ambient (Ka), diffuse (Kd), specular (Ks), shininess (n) |
+| Light sliders | Light position (X, Y, Z), with optional auto-rotation |
+| Color pickers | Object color and light color |
 
 ---
 
-## Hints
+## Getting started
 
-- The Sphere button shows nothing until `generateSphere()` returns real geometry — a `console.warn` will appear in DevTools.
-- Read the fully implemented `flatShading()` function line by line before writing anything else — all three models reuse the same structure.
-- The normal matrix is already applied in `vs_main` before normals reach your functions — you receive a correctly transformed world-space normal.
+```bash
+git clone https://github.com/dianagrz/Cube-image-processing.git
+cd Cube-image-processing
+npm install
+npm run dev
+```
+
+Open the URL printed in the terminal (usually `http://localhost:5173`) in a browser with WebGPU enabled.
+
+To build and publish to GitHub Pages:
+
+```bash
+npm run build
+npm run deploy   # pushes dist/ to the gh-pages branch
+```
+
+---
+
+## Project structure
+
+```
+src/
+├── main.ts                 WebGPU setup, G-buffer, pipelines, vertex buffers, render loop
+├── geometry_buffer.wgsl    Geometry pass: transforms and writes surface data to the G-buffer
+├── light_shader.wgsl       Lighting pass: full-screen quad, lighting models, wireframe
+├── object.ts               OBJ parser, triangulation, face and vertex normals
+├── camera.ts               Arcball camera and bounding-sphere computation
+├── math.ts                 Vec3 and column-major Mat4 utilities
+├── gui.ts                  Control panel and shared UI state
+├── style.css               UI styling
+└── assets/                 Built-in cube.obj and sphere.obj
+public/textures/            Sample textures
+```
+
+---
+
+## Tech stack
+
+**WebGPU** · **WGSL** · **TypeScript** · **Vite** · deployed with **GitHub Pages**
+
+---
+
+## What I learned
+
+- Structuring a multi-pass renderer: choosing G-buffer formats, packing material data, and managing GPU resource lifetimes across resizes.
+- The practical differences between per-vertex and per-pixel lighting, and between reflection-based and half-vector specular highlights.
+- Matching byte-exact uniform layouts between TypeScript and WGSL, including alignment padding.
+- Deriving geometric data (normals, bounding volumes, UVs) instead of relying on what the asset provides.
